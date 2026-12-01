@@ -110,8 +110,9 @@ let P=ls('gv-p')||{}, H=ls('gv-h')||{h:[],ok:0,ko:0,u:0}, me=ls('gv-me'), sync='
 const rpc=(f,body)=>fetch(SB+f,{method:'POST',headers:{'Content-Type':'application/json',apikey:KEY,Authorization:'Bearer '+KEY},body:JSON.stringify(body)}).then(r=>r.ok?r.json():r.json().then(e=>{throw new Error(e.message||'Erreur')}));
 const mastered=()=>C.reduce((n,c,i)=>n+((P[i]&&P[i].b>=2)?1:0),0);
 function merge(a,b){const o={};for(const k of new Set([...Object.keys(a||{}),...Object.keys(b||{})])){const x=(a||{})[k]||{b:0,w:0},y=(b||{})[k]||{b:0,w:0};o[k]={b:Math.max(x.b,y.b),w:Math.max(x.w,y.w)}}return o}
-function mergeH(a,b){a=a||{h:[]};b=b||{h:[]};const m=new Map();for(const p of [...(a.h||[]),...(b.h||[])])m.set(p[0],p);return{h:[...m.values()].sort((x,y)=>x[0]-y[0]).slice(-400),ok:Math.max(a.ok||0,b.ok||0),ko:Math.max(a.ko||0,b.ko||0),u:Math.max(a.u||0,b.u||0)}}
+function mergeH(a,b){a=a||{h:[]};b=b||{h:[]};const m=new Map();for(const p of [...(a.h||[]),...(b.h||[])])m.set(p[0],p);return{h:[...m.values()].sort((x,y)=>x[0]-y[0]).slice(-400),ok:Math.max(a.ok||0,b.ok||0),ko:Math.max(a.ko||0,b.ko||0),est:(a.est||b.est)?1:0,u:Math.max(a.u||0,b.u||0)}}
 function push(){if(!me)return;clearTimeout(syncT);syncT=setTimeout(()=>{sync='…';acct();rpc('vocab_save',{p_name:me.n,p_pin:me.p,p_data:{P,H},p_mastered:mastered(),p_answered:H.ok+H.ko}).then(ok=>{sync=ok?'ok':'ko';acct()}).catch(()=>{sync='off';acct()})},1200)}
+function backfill(){if(!(H.ok+H.ko)){let o=0,k=0;for(const v of Object.values(P)){o+=v.b||0;k+=v.w||0}if(o+k){H.ok=o;H.ko=k;H.est=1}}}
 const save=()=>{ls('gv-p',P);ls('gv-h',H);push()};
 const st=i=>P[i]||(P[i]={b:0,w:0});
 function snap(){const t=Date.now(),m=mastered(),l=H.h[H.h.length-1];if(l&&t-l[0]<180000)H.h[H.h.length-1]=[l[0],m,H.ok,H.ko];else H.h.push([t,m,H.ok,H.ko]);if(H.h.length>400)H.h.shift();H.u=t}
@@ -120,7 +121,7 @@ async function login(n,p,silent){
   try{const r=await rpc('vocab_login',{p_name:n,p_pin:p});
     if(!r.ok){me=null;ls('gv-me',null);sync='';acct('Code incorrect pour ce pseudo (ou pseudo déjà pris).');return}
     me={n:r.name,p};ls('gv-me',me);
-    const d=r.data||{};P=merge(P,d.P);H=mergeH(H,d.H);ls('gv-p',P);ls('gv-h',H);
+    const d=r.data||{};P=merge(P,d.P);H=mergeH(H,d.H);backfill();ls('gv-p',P);ls('gv-h',H);
     sync='ok';push();acct();if(silent&&mode!=='stats'&&mode!=='list')stats();else if(mode==='stats'||mode==='list')render();else build();
   }catch(e){sync='off';acct(silent?'':e.message||'Pas de connexion')}
 }
@@ -163,14 +164,15 @@ function build(){
 function next(){cur=q.shift();answered=false;flipped=false;render()}
 function grade(ok){
   const s=st(cur);
-  if(ok){s.b++;session.ok++;session.streak++;H.ok++}
+  if(ok){s.b++;session.ok++;session.streak++;H.ok++;if(s.b<2)q.push(cur)}
   else{s.b=0;s.w++;session.ko++;session.streak=0;H.ko++;q.splice(Math.min(q.length,3+(Math.random()*3|0)),0,cur)}
   snap();save();stats();
 }
 function stats(){
   const ids=pool(), m=ids.filter(i=>st(i).b>=2).length, err=C.map((c,i)=>i).filter(i=>st(i).w>0&&st(i).b<2).length;
   $('pb').style.width=(ids.length?m/ids.length*100:0)+'%';
-  $('st').innerHTML=`<span>${m}/${ids.length} maîtrisées</span><span>✔ ${session.ok}</span><span>✘ ${session.ko}</span><span>série ${session.streak}</span><span>${err} à revoir</span>`;
+  const one=ids.filter(i=>st(i).b===1).length;
+  $('st').innerHTML=`<span>${m}/${ids.length} maîtrisées</span><span>${one} réussies 1×</span><span>✔ ${H.ok}</span><span>✘ ${H.ko}</span><span>série ${session.streak}</span><span>${err} à revoir</span>`;
 }
 function head(){const s=st(cur);return `<div class="meta"><span>${esc(S[C[cur].s].replace(/^\d+\. /,''))}</span><span>${q.length+1} restantes${s.w?` · ratée ${s.w}×`:''}</span></div>`}
 function done(){
@@ -204,7 +206,7 @@ function show(res,raw){
   $('a').readOnly=true;
   $('acts').innerHTML=`<button class="btn" id="nx">Suivante ↵</button>${ok?'':'<button type="button" class="btn g" id="ov">En fait j\'avais bon</button>'}`;
   $('nx').focus();
-  if(!ok) $('ov').onclick=()=>{const s=st(cur);s.w=Math.max(0,s.w-1);s.b=1;session.ko--;session.ok++;H.ko=Math.max(0,H.ko-1);H.ok++;q=q.filter(x=>x!==cur);snap();save();next()};
+  if(!ok) $('ov').onclick=()=>{const s=st(cur);s.w=Math.max(0,s.w-1);s.b=1;session.ko--;session.ok++;H.ko=Math.max(0,H.ko-1);H.ok++;q=q.filter(x=>x!==cur);q.push(cur);snap();save();next()};
 }
 function list(){
   $('view').innerHTML=`<input type="search" id="se" placeholder="Chercher un mot (FR ou EN)…" aria-label="Chercher"><div style="margin-top:12px" id="tb"></div>`;
@@ -221,15 +223,17 @@ function chips(){
 }
 function statsView(){
   const N=C.length,m=mastered(),tot=H.ok+H.ko,acc=tot?Math.round(H.ok/tot*100):0;
+  const one=C.reduce((n,c,i)=>n+((P[i]&&P[i].b===1)?1:0),0),seen=C.reduce((n,c,i)=>n+((P[i]&&(P[i].b||P[i].w))?1:0),0);
   const rev=C.reduce((n,c,i)=>n+((P[i]&&P[i].w>0&&P[i].b<2)?1:0),0);
-  const secs=S.map((s,si)=>{const ids=C.map((c,i)=>i).filter(i=>C[i].s===si);return{s:s.replace(/^\d+\. /,''),n:ids.length,m:ids.filter(i=>P[i]&&P[i].b>=2).length}});
+  const secs=S.map((s,si)=>{const ids=C.map((c,i)=>i).filter(i=>C[i].s===si);return{s:s.replace(/^\d+\. /,''),n:ids.length,m:ids.filter(i=>P[i]&&P[i].b>=2).length,o:ids.filter(i=>P[i]&&P[i].b===1).length}});
   $('view').innerHTML=`<div class="kpis">
 <div class="kpi"><b>${m}<small style="font-size:.5em"> / ${N}</small></b><span>mots maîtrisés (${Math.round(m/N*100)} %)</span></div>
-<div class="kpi"><b>${acc} %</b><span>de bonnes réponses</span></div>
-<div class="kpi"><b>${tot}</b><span>réponses données</span></div>
+<div class="kpi"><b>${one}</b><span>réussis 1 fois (encore 1 pour les maîtriser)</span></div>
+<div class="kpi"><b>${acc} %</b><span>de bonnes réponses${H.est?' (estimé pour avant la mise à jour)':''}</span></div>
+<div class="kpi"><b>${seen}<small style="font-size:.5em"> / ${N}</small></b><span>mots déjà vus</span></div>
 <div class="kpi"><b>${rev}</b><span>mots à revoir</span></div></div>
 <div class="panel"><h3>Mots maîtrisés au fil du temps</h3><div class="fig" id="lc"><svg id="lcs" role="img" aria-label="Évolution du nombre de mots maîtrisés"></svg><div class="tip" id="tip"></div></div></div>
-<div class="panel"><h3>Par section</h3>${secs.map(x=>`<div class="hb"><span>${esc(x.s)}</span><span class="tr"><i style="width:${x.n?x.m/x.n*100:0}%"></i></span><span class="v">${x.m}/${x.n}</span></div>`).join('')}</div>
+<div class="panel"><h3>Par section</h3><p class="note" style="margin-top:0"><span class="dot" style="background:var(--red)"></span> maîtrisés &nbsp; <span class="dot" style="background:#f0a59c"></span> réussis 1 fois</p>${secs.map(x=>`<div class="hb"><span>${esc(x.s)}</span><span class="tr"><i style="width:${x.n?x.m/x.n*100:0}%"></i><i style="width:${x.n?x.o/x.n*100:0}%;background:#f0a59c;border-radius:0 4px 4px 0;margin-left:${x.m?2:0}px"></i></span><span class="v">${x.m+x.o}/${x.n}</span></div>`).join('')}</div>
 <div class="panel"><h3>Classement</h3><div id="board" class="note">${me?'Chargement…':'Connecte-toi (en haut) pour apparaître dans le classement avec tes potes.'}</div></div>
 <div class="panel"><h3>Transférer ma progression</h3><p class="note" style="margin-top:0">Pour récupérer une progression faite sur une autre version de la page : là-bas, clique sur « Copier mon code », puis colle-le ici.</p>
 <div class="row"><button class="btn g" id="cp">Copier mon code</button></div>
@@ -269,8 +273,8 @@ document.addEventListener('keydown',e=>{if(mode==='cards'&&cur!==undefined&&e.ta
   if(e.key===' '&&!flipped){e.preventDefault();flipped=true;render()}
   else if(flipped&&(e.key==='ArrowRight'||e.key==='1')){grade(true);next()}
   else if(flipped&&(e.key==='ArrowLeft'||e.key==='2')){grade(false);next()}}});
-$('reset').onclick=()=>{const b=$('reset');if(b.dataset.c){P={};H={h:[],ok:0,ko:0,u:Date.now()};save();session={ok:0,ko:0,streak:0};b.textContent='Remettre à zéro';delete b.dataset.c;build()}else{b.dataset.c=1;b.textContent='Sûr ? Clique encore'}};
-chips();acct();build();if(me)login(me.n,me.p,true);
+$('reset').onclick=()=>{const b=$('reset');if(b.dataset.c){P={};H={h:[],ok:0,ko:0,u:Date.now(),est:0};save();session={ok:0,ko:0,streak:0};b.textContent='Remettre à zéro';delete b.dataset.c;build()}else{b.dataset.c=1;b.textContent='Sûr ? Clique encore'}};
+backfill();chips();acct();build();if(me)login(me.n,me.p,true);
 }
 </script>
 </body>
