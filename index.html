@@ -75,6 +75,17 @@ th{font-size:13px;color:var(--mut);font-weight:500}
 .hb .v{text-align:right;font-variant-numeric:tabular-nums}
 .hb.me{font-weight:700}
 @media(max-width:600px){.hb{grid-template-columns:minmax(0,1fr) 3.2em}.hb .tr{grid-column:1/-1;order:3}}
+.lvl{display:grid;grid-template-columns:150px minmax(0,1fr);gap:20px;align-items:center}
+.ring{position:relative;width:150px;height:150px}.ring svg{width:100%;height:100%}
+.ring .rc{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
+.ring .rc b{font-size:44px}.ring .rc span{font-size:12px;color:var(--mut)}
+.arc{animation:arc 1s ease-out}@keyframes arc{from{stroke-dasharray:0 314.16}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(16px,1fr));gap:3px}
+.px2{aspect-ratio:1;border:0;border-radius:3px;background:var(--line);padding:0;cursor:pointer;min-height:0}
+.px2.m{background:var(--red)}.px2.o{background:#f0a59c}.px2.w{background:var(--yel)}
+.px2.sel{outline:2px solid var(--ink);outline-offset:1px}
+@media(max-width:600px){.lvl{grid-template-columns:110px minmax(0,1fr);gap:14px}.ring{width:110px;height:110px}.ring .rc b{font-size:32px}}
+@media(prefers-reduced-motion:reduce){.arc{animation:none}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 @media(max-width:600px){.tabs button{padding:10px 11px;font-size:14px}table{font-size:14px}}
 </style>
@@ -164,7 +175,7 @@ function build(){
 function next(){cur=q.shift();answered=false;flipped=false;render()}
 function grade(ok){
   const s=st(cur);
-  if(ok){s.b++;session.ok++;session.streak++;H.ok++;if(s.b<2)q.push(cur)}
+  if(ok){s.b++;session.ok++;session.streak++;H.ok++;if(s.b<2&&mode!=='errors'||s.b<2&&mode==='errors')q.push(cur)}
   else{s.b=0;s.w++;session.ko++;session.streak=0;H.ko++;q.splice(Math.min(q.length,3+(Math.random()*3|0)),0,cur)}
   snap();save();stats();
 }
@@ -224,6 +235,7 @@ function chips(){
 function statsView(){
   const N=C.length,m=mastered(),tot=H.ok+H.ko,acc=tot?Math.round(H.ok/tot*100):0;
   const one=C.reduce((n,c,i)=>n+((P[i]&&P[i].b===1)?1:0),0),seen=C.reduce((n,c,i)=>n+((P[i]&&(P[i].b||P[i].w))?1:0),0);
+  const xp=m*2+one,lv=Math.floor(xp/50)+1;
   const rev=C.reduce((n,c,i)=>n+((P[i]&&P[i].w>0&&P[i].b<2)?1:0),0);
   const secs=S.map((s,si)=>{const ids=C.map((c,i)=>i).filter(i=>C[i].s===si);return{s:s.replace(/^\d+\. /,''),n:ids.length,m:ids.filter(i=>P[i]&&P[i].b>=2).length,o:ids.filter(i=>P[i]&&P[i].b===1).length}});
   $('view').innerHTML=`<div class="kpis">
@@ -232,6 +244,11 @@ function statsView(){
 <div class="kpi"><b>${acc} %</b><span>de bonnes réponses${H.est?' (estimé pour avant la mise à jour)':''}</span></div>
 <div class="kpi"><b>${seen}<small style="font-size:.5em"> / ${N}</small></b><span>mots déjà vus</span></div>
 <div class="kpi"><b>${rev}</b><span>mots à revoir</span></div></div>
+<div class="panel lvl"><div class="ring"><svg viewBox="0 0 120 120" role="img" aria-label="${m} mots maîtrisés et ${one} réussis une fois sur ${N}"><circle cx="60" cy="60" r="50" fill="none" stroke="var(--line)" stroke-width="12"/><circle cx="60" cy="60" r="50" fill="none" stroke="#f0a59c" stroke-width="12" stroke-dasharray="${(m+one)/N*314.16} 314.16" transform="rotate(-90 60 60)" stroke-linecap="round"/><circle cx="60" cy="60" r="50" fill="none" stroke="var(--red)" stroke-width="12" stroke-dasharray="${m/N*314.16} 314.16" transform="rotate(-90 60 60)" stroke-linecap="round" class="arc"/></svg><div class="rc"><span class="px">NIV.</span><b>${lv}</b></div></div>
+<div><h3 style="margin-bottom:4px">${xp} XP · niveau ${lv}</h3><p class="note" style="margin:0 0 8px">+2 XP par mot maîtrisé, +1 par mot réussi une fois. Prochain niveau dans ${50-xp%50} XP.</p><div class="bar" style="background:var(--line)"><i style="width:${xp%50/50*100}%;background:var(--red)"></i></div></div></div>
+<div class="panel"><h3>La carte des 301 mots</h3><p class="note" style="margin-top:0"><span class="dot" style="background:var(--red)"></span> maîtrisé &nbsp; <span class="dot" style="background:#f0a59c"></span> réussi 1× &nbsp; <span class="dot" style="background:var(--yel)"></span> à revoir &nbsp; <span class="dot"></span> pas encore vu</p>
+<div class="grid" id="grid">${C.map((c,i)=>{const p=P[i]||{b:0,w:0};const k=p.b>=2?'m':p.b===1?'o':p.w?'w':'';return `<button class="px2 ${k}" data-i="${i}" aria-label="${esc(c.fr)}"></button>`}).join('')}</div>
+<p class="note" id="gi" style="min-height:1.6em;margin-bottom:0">Touche une case pour voir le mot.</p></div>
 <div class="panel"><h3>Mots maîtrisés au fil du temps</h3><div class="fig" id="lc"><svg id="lcs" role="img" aria-label="Évolution du nombre de mots maîtrisés"></svg><div class="tip" id="tip"></div></div></div>
 <div class="panel"><h3>Par section</h3><p class="note" style="margin-top:0"><span class="dot" style="background:var(--red)"></span> maîtrisés &nbsp; <span class="dot" style="background:#f0a59c"></span> réussis 1 fois</p>${secs.map(x=>`<div class="hb"><span>${esc(x.s)}</span><span class="tr"><i style="width:${x.n?x.m/x.n*100:0}%"></i><i style="width:${x.n?x.o/x.n*100:0}%;background:#f0a59c;border-radius:0 4px 4px 0;margin-left:${x.m?2:0}px"></i></span><span class="v">${x.m+x.o}/${x.n}</span></div>`).join('')}</div>
 <div class="panel"><h3>Classement</h3><div id="board" class="note">${me?'Chargement…':'Connecte-toi (en haut) pour apparaître dans le classement avec tes potes.'}</div></div>
@@ -239,6 +256,9 @@ function statsView(){
 <div class="row"><button class="btn g" id="cp">Copier mon code</button></div>
 <textarea id="imp" rows="3" style="width:100%;margin-top:10px;font:14px monospace;padding:10px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)" placeholder="Colle un code ici…" aria-label="Code de progression"></textarea>
 <div class="row" style="margin-top:8px"><button class="btn" id="im">Importer (fusionner)</button><span class="note" id="imr"></span></div></div>`;
+  $('grid').onclick=e=>{const b=e.target.closest('button');if(!b)return;const c=C[+b.dataset.i],p=P[+b.dataset.i]||{b:0,w:0};
+    $('gi').innerHTML=`<b>${esc(c.fr)}</b> → ${c.en.map(esc).join(' · ')} <span class="note">(${p.b>=2?'maîtrisé':p.b===1?'réussi 1×':p.w?'raté '+p.w+'×':'pas encore vu'} · ${esc(S[c.s].replace(/^\d+\. /,''))})</span>`;
+    document.querySelectorAll('.px2.sel').forEach(x=>x.classList.remove('sel'));b.classList.add('sel')};
   const s=$('lcs'),tip=$('tip');
   const pts=H.h.length?H.h:[];
   const draw=()=>{const W=s.clientWidth,Hh=s.clientHeight;if(!W)return;
